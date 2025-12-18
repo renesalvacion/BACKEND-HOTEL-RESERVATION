@@ -91,5 +91,31 @@ namespace CRUD.Services
             return new List<RoomCatalog> { room };
         }
 
+        //Admin Edit room
+        public async Task<(bool Success, string Message)> AdminEditRoom(int roomId, RoomCatalogDto dto, string filename)
+        {
+            if (dto == null) return (false, "Need To Fillout the Whole Form");
+
+            var room = await _context.Rooms.FirstOrDefaultAsync(r => r.RoomId == roomId);
+
+            if (room == null) return (false, "Room Id Is not Existing");
+
+            room.Name = dto.Name;
+            room.Description = dto.Description;
+            room.Price = dto.Price;
+            room.MaxOccupancy = dto.MaxOccupancy;
+            room.RoomNumber = dto.RoomNumber;
+            room.RoomStatus = dto.RoomStatus;
+            room.RoomType = dto.RoomType;
+            if (!string.IsNullOrWhiteSpace(filename))
+            {
+                room.RoomImage = filename;
+            }
+
+            await _context.SaveChangesAsync();
+
+            return (true, "Update Successfully");
+    }
+
     }
 }

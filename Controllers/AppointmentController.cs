@@ -1,5 +1,6 @@
 ﻿using CRUD.DTO;
 using CRUD.Services;
+using CRUD.Services.FileValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -13,10 +14,16 @@ namespace CRUD.Controllers
     public class AppointmentController : ControllerBase
     {
         private readonly IAppointmentServices _services;
-
-        public AppointmentController(IAppointmentServices services)
+        private readonly IFileValidationServices _filevalidation;
+        private  readonly IEmailService _emailNotif;
+        private IWebSocketService _websocketService;
+        public AppointmentController(IAppointmentServices services, 
+            IFileValidationServices filevalidation, IEmailService emailNotif, IWebSocketService websocketService)
         {
             _services = services;
+            _filevalidation = filevalidation;
+            _emailNotif = emailNotif;
+            _websocketService = websocketService;
         }
 
         [HttpPost("{userId}")]
@@ -118,13 +125,33 @@ namespace CRUD.Controllers
             }
         }
 
-
+        [Authorize(Roles = "Admin")]
         [HttpPost("Admin-Update-Status-Appointment/{appointmentId}")]
         public async Task<IActionResult> UpdateStatus(int appointmentId, UpdateStatusDto dto)
         {
-            var role = HttpContext.Session.GetString("Role");
+            // Extract the token from Authorization header
+            var authHeader = HttpContext.Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized(new { message = "Authorization token is missing or malformed." });
 
-            if (role != "Admin") return Unauthorized(new { success = false, message = "Your Not Authorize To Update The Status" });
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            var handler = new JwtSecurityTokenHandler();
+
+            // Read and validate JWT token
+            var jwtToken = handler.ReadJwtToken(token);
+
+            // Optionally, validate issuer, audience, and expiration here
+            // If needed, perform additional token validation such as:
+            // var userIdClaim = jwtToken.Claims.FirstOrDefault(c => c.Type == "user_id")?.Value;
+            // var expirationClaim = jwtToken.Claims.FirstOrDefault(c => c.Type == "exp")?.Value;
+
+            var role = jwtToken.Claims.FirstOrDefault(c =>
+                c.Type == "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+            )?.Value;
+
+            if (role != "Admin")
+                return Unauthorized(new { message = "You do not have permission to view other users' appointments." });
+
 
             var result = await _services.AdminCancelAppointment(appointmentId, dto);
 
@@ -162,6 +189,32 @@ namespace CRUD.Controllers
             if(!result.Success) return BadRequest(new { success = result.Success, message = result.Message });
 
             return Ok(new { success = result.Success, message = result.Message });
+        }
+
+        [HttpPost("/approve/{id}")]
+        public async Task<IActionResult> ApproveReservation(int id)
+        {
+            var result = await _services.ApproveReservationAsync(id);
+
+            if(!result)
+                return NotFound("Reservation not found");
+
+            return Ok(new { message = "Reservation approved and email sent" });
+        }
+
+
+
+
+        [HttpGet("notif/{id}")]
+        public async Task<IActionResult> GetNotifUser(int id)
+        {
+            var result = await _services.GetNotification(id);
+
+            // Check based on the internal list instead of result itself
+            if (result.Notifications == null || !result.Notifications.Any())
+                return NotFound(new { message = "No notifications found" });
+
+            return Ok(new { notifications = result.Notifications, count = result.UnreadCount });
         }
 
     }

@@ -8,11 +8,13 @@ namespace CRUD.Services
     {
         
         private readonly CrudDbContext _user;
-       
-        public AppointmentServices(CrudDbContext user) 
+        private readonly IEmailService _emailNotif;
+        private readonly INotificationService _notification;
+        public AppointmentServices(CrudDbContext user, IEmailService emailNotif, INotificationService notificationService) 
         {
             _user = user;
-           
+            _emailNotif = emailNotif;
+            _notification = notificationService;
         }   
 
         public async Task<(bool Success, string Message)> SetAppointment(AppointmentDto dto, int userId)
@@ -58,23 +60,25 @@ namespace CRUD.Services
             if (pageNumber < 1) pageNumber = 1;
             if (pageSize < 1 || pageSize > 100) pageSize = 10; // Limit page size to 100
 
-            // Get total count BEFORE pagination
-            var totalCount = await _user.Appointments.CountAsync();
-
-            var grouped = await _user.Appointments
+            var groupedQuery = _user.Appointments
                 .Include(a => a.Cruds)
                 .GroupBy(a => new { a.CrudId, a.Cruds.Name })
                 .Select(g => new
                 {
-                    g.Key.CrudId,   
+                    g.Key.CrudId,
                     g.Key.Name,
                     ReservationCount = g.Count(),
                     Latest = g.OrderByDescending(x => x.Created).FirstOrDefault()
                 })
-                    .OrderBy(x => x.CrudId)
-                    .Skip((pageNumber - 1) * pageSize)
-                    .Take(pageSize)
-                    .ToListAsync();
+                .OrderBy(x => x.CrudId);
+
+            var totalCount = await groupedQuery.CountAsync(); // total unique rooms
+
+            var grouped = await groupedQuery
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
 
             // second projection (in-memory)
             var appointments = grouped.Select(x => new ViewAppointmentDtoAdmin
@@ -212,6 +216,57 @@ namespace CRUD.Services
             }
 
         }
+
+
+        public async Task<bool> ApproveReservationAsync(int reservationId)
+        {
+            var reservation = await _user.Appointments
+                .Include(r => r.Cruds)
+                .FirstOrDefaultAsync(r => r.CrudId == reservationId);
+
+            if (reservation == null)
+                return false;
+
+            reservation.Status = "Approved";
+            await _user.SaveChangesAsync();
+
+            var emailBody = $"<p>Dear {reservation.Cruds.Name},</p>" +
+                            $"<p>Your reservation for room {reservation.roomNumber} room type {reservation.RoomType} has been approved.</p>" +
+                            "<p>Thank you for booking with us!</p>";
+
+            try
+            {
+                // Send email
+                await _emailNotif.SendEmailAsync(reservation.Cruds.Email, "Reservation Approved", emailBody);
+            }
+            catch(Exception ex) 
+            {
+                Console.WriteLine(ex.ToString());
+            }
+           
+
+            // Send real-time notification
+            await _notification.NotifyUserAsync(reservation.Cruds.Id, "Reservation Approved", $"Your room {reservation.roomNumber}, room type {reservation.RoomType} has been approved.");
+            
+
+            return true;
+        }
+
+        public async Task<NotificationResultDto> GetNotification(int userId)
+        {
+            var notifications = await _user.Notifications
+                                           .Where(n => n.UserId == userId && !n.IsRead)
+                                           .ToListAsync();
+
+            return new NotificationResultDto
+            {
+                Notifications = notifications,
+                UnreadCount = notifications.Count
+            };
+        }
+
+
+
 
     }
 }

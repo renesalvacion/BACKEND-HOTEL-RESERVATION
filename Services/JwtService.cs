@@ -14,7 +14,7 @@ namespace CRUD.Services
             _config = config;
         }
 
-        public string GenerateToken(string userId, string email, string role = "")
+        public string GenerateToken(string userId, string email, string name, string role = "")
         {
             // Load JWT settings from configuration
             var jwtSettings = _config.GetSection("Jwt");
@@ -28,14 +28,14 @@ namespace CRUD.Services
             var claims = new List<Claim>
             {
                 new Claim(JwtRegisteredClaimNames.Sub, userId),
-                new Claim(JwtRegisteredClaimNames.Email, email)
+                new Claim(JwtRegisteredClaimNames.Email, email),
+                new Claim(JwtRegisteredClaimNames.Name, name),
+
             };
 
             // Only add role claim if it is not empty
-            if (!string.IsNullOrWhiteSpace(role))
-            {
-                claims.Add(new Claim(ClaimTypes.Role, role));
-            }
+            var userRole = string.IsNullOrWhiteSpace(role) ? "User" : role;
+            claims.Add(new Claim(ClaimTypes.Role, userRole));
 
             // Token expiration in minutes (from config or default to 30)
             int tokenValidityMins = int.TryParse(jwtSettings["TokenValidityMins"], out var mins) ? mins : 30;

@@ -1,6 +1,7 @@
 ﻿using CRUD.DTO;
 using CRUD.Services;
 using CRUD.Services.FileValidation;
+using Humanizer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -43,7 +44,7 @@ namespace CRUD.Controllers
 
             var valid = await _fileValidationServices.FileValidation(
                 dto.RoomImage,
-                new List<string> { ".jpg", ".jpeg", ".png", ".jfif" },
+                new List<string> { ".jpg", ".jpeg", ".png", ".jfif", ".avif" },
                 "RoomImage"
             );
 
@@ -85,6 +86,42 @@ namespace CRUD.Controllers
             if (details == null) return NotFound(new { message = "Room Not Found" });
 
             return Ok(new { success = true, room = details });
+        }
+
+        [HttpPut("Update-Room/{roomId}")]
+        public async Task<IActionResult> UpdateRoomDetails(int roomId, RoomCatalogDto dto)
+        {
+            var authHeader = HttpContext.Request.Headers["Authorization"].ToString();
+            if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer "))
+                return Unauthorized();
+
+            var token = authHeader.Substring("Bearer ".Length).Trim();
+            var handler = new JwtSecurityTokenHandler();
+            var jwtToken = handler.ReadJwtToken(token);
+
+            var role = jwtToken.Claims.FirstOrDefault(c =>
+               c.Type == "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+           )?.Value;
+
+            if (role != "Admin")
+                return Unauthorized(new { message = "Only admin can access this page" });
+
+            var valid = await _fileValidationServices.FileValidation(
+                dto.RoomImage,
+                new List<string> { ".jpg", ".jpeg", ".png", ".jfif" },
+                "RoomImage"
+            );
+
+            if (!valid.Success)
+                return BadRequest(new { message = valid.Message });
+
+            string uniqueFilename = valid.Message;
+
+            var result = await _services.AdminEditRoom(roomId,dto, uniqueFilename);
+            if(!result.Success) return BadRequest(new { message = result.Message, success = result.Success } );
+
+            return Ok(new { message = result.Message, success = result.Success } );
+
         }
     }
 }

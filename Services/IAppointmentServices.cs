@@ -17,5 +17,10 @@ namespace CRUD.Services
         Task<(bool Success, string Message)> EditUserAppointment(UpdateUserAppointmentDto dto, int userId);
 
         Task<(bool Success, string Message)> CancelReservation(CancelAppointmentDto dto, int userId);
+
+        Task<bool> ApproveReservationAsync(int reservationId);
+
+        // Corrected return type
+        Task<NotificationResultDto> GetNotification(int userId);
     }
 }

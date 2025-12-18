@@ -56,6 +56,12 @@ namespace CRUD.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("isApproved")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("roomNumber")
+                        .HasColumnType("int");
+
                     b.HasKey("AppointmentId");
 
                     b.HasIndex("CrudId");
@@ -93,9 +99,44 @@ namespace CRUD.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("isActive")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.ToTable("Cruds");
+                });
+
+            modelBuilder.Entity("CRUD.Model.Notification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Notifications");
                 });
 
             modelBuilder.Entity("CRUD.Model.Review", b =>
@@ -191,6 +232,17 @@ namespace CRUD.Migrations
                     b.Navigation("Cruds");
                 });
 
+            modelBuilder.Entity("CRUD.Model.Notification", b =>
+                {
+                    b.HasOne("CRUD.Model.Crud", "User")
+                        .WithMany("Notifications")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("CRUD.Model.Review", b =>
                 {
                     b.HasOne("CRUD.Model.RoomCatalog", "Room")
@@ -213,6 +265,8 @@ namespace CRUD.Migrations
             modelBuilder.Entity("CRUD.Model.Crud", b =>
                 {
                     b.Navigation("Appointments");
+
+                    b.Navigation("Notifications");
 
                     b.Navigation("Reviews");
                 });

@@ -32,6 +32,7 @@ namespace CRUD.Controllers
             var jwtToken = handler.ReadJwtToken(token);
 
             var email = jwtToken.Claims.FirstOrDefault(c => c.Type == "email")?.Value;
+            var name = jwtToken.Claims.FirstOrDefault(c => c.Type == "name")?.Value;
             var role = jwtToken.Claims.FirstOrDefault(c =>
                 c.Type == "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
             )?.Value;
@@ -44,7 +45,8 @@ namespace CRUD.Controllers
             {
                 email,
                 role,  // now your frontend can use session.value.role
-                userId
+                userId,
+                name
             });
         }
 
@@ -85,15 +87,23 @@ namespace CRUD.Controllers
 
             var logs = await _crudServices.LoginServ(dto);
 
-            if (!logs.Success)
-                return BadRequest(new { message = logs.Message });
+            if (logs.isActive == false)
+                return Ok(new
+                {
+                    message = logs.Message,
+                    token = logs.Token,
+                    isActive = logs.isActive
+                });
 
-            
+            if (!logs.Success)
+                return BadRequest(new { message = logs.Message }); 
+            Console.WriteLine("CONTROLLER isActive = " + logs.isActive);
 
             return Ok(new
             {
                 message = logs.Message, 
-                token = logs.Token
+                token = logs.Token,
+                isActive = logs.isActive
             });
         }
 
@@ -148,5 +158,42 @@ namespace CRUD.Controllers
             return Ok(result);
         }
 
+
+        [HttpPut("User-Update-Account/{userId}")]
+        public async Task<IActionResult> UserUpdateAccount([FromForm] UserUpdateAccountDto dto, int userId)
+        {
+            if (dto.Profile == null)
+                return BadRequest(new { message = "No file uploaded." });
+
+            var valid = await _fileValidationServices.FileValidation(
+                dto.Profile,
+                new List<string> { ".jpg", ".jpeg", ".png" },
+                "profile"
+            );
+
+            if (!valid.Success)
+                return BadRequest(new { message = valid.Message });
+            Console.WriteLine("VALID SUCCESS: " + valid.Success);
+            Console.WriteLine("VALID MESSAGE: " + valid.Message);
+
+
+            string uniqueFilename = valid.Message;
+
+            var result = await _crudServices.EditUserProfile(userId, uniqueFilename, dto);
+
+            if (!result.Success) return BadRequest(new { message = result.Message, success = result.Success });
+
+            return Ok(new { message = result.Message, success = result.Success });
+        }
+
+        [Authorize]
+        [HttpPatch("User-Deactivate-Profile/{userId}")]
+        public async Task<IActionResult> UserDeactivated(int userId,UserActiveDto dto)
+        {
+            var result = await _crudServices.DeactivateProfile(userId, dto);
+            if (!result.Success) return BadRequest(new { result = result.Message, success = result.Success });
+
+            return Ok(new { message = result.Message, success = result.Success });
+        }
     }
 }

@@ -45,75 +45,93 @@ namespace CRUD.Services
 
 
 
-        public async Task<(bool Success, string Message, string Token)> LoginServ(LoginDto dto)
+        public async Task<(bool Success, string Message, string Token, bool? isActive)> LoginServ(LoginDto dto)
         {
             
             if (dto == null)
-                return (false, "Need to fill the form", null);
+                return (false, "Need to fill the form", null, null);
 
             var user = await _context.Cruds.FirstOrDefaultAsync( u => u.Email.ToLower() == dto.Email.ToLower());
 
             if (user == null)
-                return (false, "Invalid Emaill", null);
+                return (false, "Invalid Emaill", null, null);
 
             if (user.Password == null)
-                return (false, "", null);
+                return (false, "", null, null);
             var verifyPass = _passwordHasher.VerifyHashedPassword(user, user.Password, dto.Password);
 
             if (verifyPass == PasswordVerificationResult.Failed)
-                return (false, "Incorrect password", null);
+                return (false, "Incorrect password", null, null);
+
+            
+            Console.WriteLine("SERVICE isActive = " + user.isActive);
 
             if (_httpContextAccessor.HttpContext == null)
             {
-                return (false, "Unable to access session.", null);
+                return (false, "Unable to access session.", null, user.isActive);
             }
 
             // 2. Generate JWT token
-            string token = _jwt.GenerateToken(user.Id.ToString(), user.Email, user.Role);
+            string role = string.IsNullOrEmpty(user.Role) ? "User" : user.Role;
+            string token = _jwt.GenerateToken(
+                userId: user.Id.ToString(),
+                email: user.Email,
+                name: user.Name ?? "NoName",
+                role: role // make sure this is passed correctly
+            );
 
-                _httpContextAccessor.HttpContext.Session.SetString("UserId", user.Id.ToString());
+
+
+            _httpContextAccessor.HttpContext.Session.SetString("UserId", user.Id.ToString());
                 _httpContextAccessor.HttpContext.Session.SetString("Username", user.Name ?? ""); // store name safely
-                _httpContextAccessor.HttpContext.Session.SetString("Role", user.Role ?? "");
+            _httpContextAccessor.HttpContext.Session.SetString("Role", role);
+            if (user.isActive == false) return (true, "You Deactivate Your Account", token, false);
 
-
-            return (true, "Login Successfully", token);
+            return (true, "Login Successfully", token, user.isActive);
         }
-
         public async Task<(bool Success, string Message)> PostCrud(CrudDto dto, string fileName)
         {
-           
-            
-         
+            Console.WriteLine("PostCrud method called");  // quick check
+            _logger.LogInformation("PostCrud method called"); // logger check
 
-            // Ensure password is not null or empty
             if (string.IsNullOrEmpty(dto.Password))
             {
                 return (false, "Password cannot be null or empty.");
             }
-
-
 
             var crud = new Crud
             {
                 Name = dto.Name,
                 Email = dto.Email,
                 Created = DateTime.UtcNow,
-                // Set the Profile field to the unique file name (not the IFormFile object)
-                Profile = fileName
+                Profile = fileName,
+                Role = "User",
+                isActive = dto.IsActive
             };
 
+            if (!crud.isActive)
+            {
+                crud.isActive = true;
+            }
 
             var hashPass = _passwordHasher.HashPassword(crud, dto.Password);
             crud.Password = hashPass;
 
             _context.Cruds.Add(crud);
-            
+
+            _logger.LogInformation("BEFORE SAVE isActive = {IsActive}", crud.isActive);
+            Console.WriteLine($"BEFORE SAVE isActive = {crud.isActive}");
+
             await _context.SaveChangesAsync();
+
+            _logger.LogInformation("AFTER SAVE isActive = {IsActive}", crud.isActive);
+            Console.WriteLine($"AFTER SAVE isActive = {crud.isActive}");
 
             return (true, "Success");
         }
 
-       
+
+
         public async Task<IEnumerable<Crud>> GetData()
         {
             try
@@ -178,12 +196,15 @@ namespace CRUD.Services
                     Email = googleUser.Email,
                     Name = googleUser.Name,
                     Profile = googleUser.Picture,
-                    Password = hashedPassword // Store the hashed password
+                    Password = hashedPassword, // Store the hashed password
+                    isActive = true,
+                    Role = "User"
                 };
 
-               
+                _logger.LogInformation("BEFORE SAVE isActive = {IsActive}", user.isActive);
                 _context.Cruds.Add(user);
                 await _context.SaveChangesAsync();
+                _logger.LogInformation("AFTER SAVE isActive = {IsActive}", user.isActive);
             }
 
             // Step 6: Return a success response (or user info, token, etc.)
@@ -291,6 +312,35 @@ namespace CRUD.Services
 
             return password.ToString();
         }
+
+
+        //Edit User Profile
+        public async Task<(bool Success, string Message)> EditUserProfile(int userId, string filename, UserUpdateAccountDto dto)
+        {
+            if (dto == null) return (false, "Need To Fillout Form");
+            var user = await _context.Cruds.FirstOrDefaultAsync(u => u.Id  == userId);
+
+            if (user == null) return (false, "User Id is not Existing");
+
+            user.Name = dto.Name;
+            user.Profile = filename;
+
+
+            await _context.SaveChangesAsync();
+            return (true, "User Account Updated Successfully");
+        }
+
+        public async Task<(bool Success, string Message)> DeactivateProfile(int userId, UserActiveDto dto)
+        {
+            var user = await _context.Cruds.FirstOrDefaultAsync(u => u.Id == userId);
+
+            if (user == null) return (false, "User Id Is Not Existing");
+
+            user.isActive = dto.IsActive;
+
+            await _context.SaveChangesAsync();
+            return (true, "User Deactivated Successfully");
+        }   
 
 
     }
